@@ -15,7 +15,7 @@ dev:
 .PHONY: test
 test:
 	make infra/up
-	docker compose exec -T api coverage run -m pytest
+	docker compose exec -T api uv run coverage run -m pytest
 	make clean/docker
 
 .PHONY: ci
