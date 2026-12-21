@@ -11,6 +11,7 @@ from src.presentation.server import app as FastApiApp
 
 os.environ["UPTRACE_DISABLED"] = "True"
 
+
 @pytest.fixture()
 def app() -> Generator[FastAPI, None, None]:
     yield FastApiApp

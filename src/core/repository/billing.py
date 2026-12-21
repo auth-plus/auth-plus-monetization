@@ -21,7 +21,9 @@ from src.core.usecase.driven.billing.billing_updating_invoice import (
 )
 
 
-def _request_with_retry(method: str, url: str, max_retries: int = 3, **kwargs) -> requests.Response:
+def _request_with_retry(
+    method: str, url: str, max_retries: int = 3, **kwargs
+) -> requests.Response:
     """Make an HTTP request with exponential backoff and jitter retry logic.
 
     Retries on RequestException (timeout/connection errors), HTTP 5xx responses,
@@ -30,8 +32,8 @@ def _request_with_retry(method: str, url: str, max_retries: int = 3, **kwargs) -
 
     Args:
         method: HTTP method string (e.g. ``"GET"``, ``"POST"``).
-        url: Target URL for the request.
-        max_retries: Maximum number of total attempts (default 3: 1 original + 2 retries).
+        url: Target URL for the request
+        max_retries: Max number of total attempts (default 3: 1 original + 2 retries)
         **kwargs: Additional keyword arguments forwarded to ``requests.request``.
 
     Returns:
@@ -44,7 +46,10 @@ def _request_with_retry(method: str, url: str, max_retries: int = 3, **kwargs) -
 
     for attempt in range(max_retries):
         try:
-            console.info(f"[billing_retry] {method.upper()} {url} — attempt {attempt + 1}/{max_retries}")
+            console.info(
+                f"[billing_retry] {method.upper()} {url} — "
+                f"attempt {attempt + 1}/{max_retries}"
+            )
             resp = requests.request(method, url, **kwargs)
 
             # Retry on 5xx or 429
@@ -58,7 +63,7 @@ def _request_with_retry(method: str, url: str, max_retries: int = 3, **kwargs) -
         except RequestException as exc:
             last_exc = exc
             if attempt < max_retries - 1:
-                delay = 2 ** attempt + random.uniform(0, 1)
+                delay = 2**attempt + random.uniform(0, 1)
                 console.warning(
                     f"[billing_retry] Attempt {attempt + 1} failed: {exc}. "
                     f"Retrying in {delay:.2f}s…"
@@ -66,9 +71,12 @@ def _request_with_retry(method: str, url: str, max_retries: int = 3, **kwargs) -
                 time.sleep(delay)
             else:
                 console.error(
-                    f"[billing_retry] All {max_retries} attempts failed for {method.upper()} {url}: {exc}"
+                    f"[billing_retry] All {max_retries} attempts failed for "
+                    f"{method.upper()} {url}: {exc}"
                 )
 
+    if last_exc is None:
+        raise ValueError("max_retries must be greater than zero")
     raise last_exc
 
 
