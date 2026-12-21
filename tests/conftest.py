@@ -1,8 +1,6 @@
 import os
 from typing import Generator
 
-os.environ["UPTRACE_DISABLED"] = "True"
-
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -10,6 +8,8 @@ from sqlalchemy.orm import Session
 
 from src.config.database import engine
 from src.presentation.server import app as FastApiApp
+
+os.environ["UPTRACE_DISABLED"] = "True"
 
 
 @pytest.fixture()
