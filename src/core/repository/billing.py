@@ -1,4 +1,6 @@
 import datetime
+import random
+import time
 from typing import List
 from uuid import UUID
 
@@ -19,9 +21,60 @@ from src.core.usecase.driven.billing.billing_updating_invoice import (
 )
 
 
+def _request_with_retry(method: str, url: str, max_retries: int = 3, **kwargs) -> requests.Response:
+    """Make an HTTP request with exponential backoff and jitter retry logic.
+
+    Retries on RequestException (timeout/connection errors), HTTP 5xx responses,
+    and HTTP 429 (Too Many Requests). Between attempts, sleeps for
+    ``2^attempt + random(0, 1)`` seconds, where attempt is zero-indexed.
+
+    Args:
+        method: HTTP method string (e.g. ``"GET"``, ``"POST"``).
+        url: Target URL for the request.
+        max_retries: Maximum number of total attempts (default 3: 1 original + 2 retries).
+        **kwargs: Additional keyword arguments forwarded to ``requests.request``.
+
+    Returns:
+        The successful :class:`requests.Response` object.
+
+    Raises:
+        RequestException: Re-raised from the last attempt if all retries are exhausted.
+    """
+    last_exc: Exception | None = None
+
+    for attempt in range(max_retries):
+        try:
+            console.info(f"[billing_retry] {method.upper()} {url} — attempt {attempt + 1}/{max_retries}")
+            resp = requests.request(method, url, **kwargs)
+
+            # Retry on 5xx or 429
+            if resp.status_code == 429 or resp.status_code >= 500:
+                raise RequestException(
+                    f"Retryable HTTP status {resp.status_code} for {url}"
+                )
+
+            return resp
+
+        except RequestException as exc:
+            last_exc = exc
+            if attempt < max_retries - 1:
+                delay = 2 ** attempt + random.uniform(0, 1)
+                console.warning(
+                    f"[billing_retry] Attempt {attempt + 1} failed: {exc}. "
+                    f"Retrying in {delay:.2f}s…"
+                )
+                time.sleep(delay)
+            else:
+                console.error(
+                    f"[billing_retry] All {max_retries} attempts failed for {method.upper()} {url}: {exc}"
+                )
+
+    raise last_exc
+
+
 class BillingService(BillingFetchUser, BillingFetchingInvoice, BillingUpdatingInvoice):
     def fetch_by_account_id(self, external_id: UUID) -> BillingUser:
-        resp = requests.get(f"{EnvVars.BILLING_HOST}/user/{external_id}")
+        resp = _request_with_retry("GET", f"{EnvVars.BILLING_HOST}/user/{external_id}")
         json = resp.json()
         return BillingUser(
             json["id"],
@@ -29,8 +82,8 @@ class BillingService(BillingFetchUser, BillingFetchingInvoice, BillingUpdatingIn
         )
 
     def get_current(self, external_id: UUID) -> Invoice:
-        resp = requests.get(
-            f"{EnvVars.BILLING_HOST}/invoice/current?user_id={external_id}"
+        resp = _request_with_retry(
+            "GET", f"{EnvVars.BILLING_HOST}/invoice/current?user_id={external_id}"
         )
         json = resp.json()
         if json["status"] != "Draft":
@@ -44,9 +97,10 @@ class BillingService(BillingFetchUser, BillingFetchingInvoice, BillingUpdatingIn
 
     def add_item(self, external_id: UUID, item_list: List[InvoiceItem]) -> Invoice:
         try:
-            resp = requests.post(
+            resp = _request_with_retry(
+                "POST",
                 f"{EnvVars.BILLING_HOST}/invoice",
-                {"external_user_id": external_id, "itens": item_list},
+                data={"external_user_id": external_id, "itens": item_list},
             )
             json = resp.json()
             invoice = Invoice(
@@ -68,9 +122,10 @@ class BillingService(BillingFetchUser, BillingFetchingInvoice, BillingUpdatingIn
 
     def charge(self, invoice_id: UUID) -> Charge:
         try:
-            resp = requests.post(
+            resp = _request_with_retry(
+                "POST",
                 f"{EnvVars.BILLING_HOST}/charge",
-                {"invoice_id": invoice_id},
+                data={"invoice_id": invoice_id},
             )
             json = resp.json()
             invoice = Charge(
